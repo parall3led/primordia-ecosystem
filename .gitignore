@@ -14,3 +14,4 @@ results/runs/main/snapshots.npz
 !results/runs/bakeoff/
 !results/runs/regrowth/
 !results/runs/scarce/
+!results/runs/spatial/

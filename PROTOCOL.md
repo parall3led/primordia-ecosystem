@@ -16,3 +16,12 @@
 - Shulman sweeps evolution at regrowth probabilities 0, .0001, .00025,
   .0005, .001, .002, .004, .008, .012 on the same seeds. Record first
   empty tick, censor survivors at 1500 and plot mean capped duration.
+
+## Spatial comparison
+
+Pearl holds volume at 1,600 cells, with 50 founders, cap 300 and scarce
+regrowth 0.001. Compare 40×40 against 10×10×16. Both use periodic vision
+and exclusive occupancy. Use the same seeds, horizon and late population
+endpoint above for evolution and shared REINFORCE. Report extinction,
+attempted vertical moves and reward per decision. Geometry, neighborhood
+size and policy capacity change together. This is an online survival test.

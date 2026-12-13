@@ -1,5 +1,6 @@
 """Paired experiments specified in PROTOCOL.md."""
 import argparse
+from itertools import product
 import csv
 from dataclasses import asdict
 import json
@@ -8,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from .agents import IndividualAgent, LamarckianAgent, REINFORCEAgent, REINFORCEConfig
-from .world import AgentConfig, WorldConfig, World, NUM_ACTIONS
+from .world import AgentConfig, WorldConfig, World
 
 SEEDS = range(101, 106)
 STEPS = 1500
@@ -16,16 +17,24 @@ MODES = ("evolution", "reinforce", "individual", "lamarckian")
 RATES = (0, .0001, .00025, .0005, .001, .002, .004, .008, .012)
 
 
-def trial(mode, rate, seed, events):
-    world = World(WorldConfig(food_regrow_prob=rate), AgentConfig(), np.random.default_rng(seed))
+def trial(mode, rate, seed, events, *, habitat=None):
+    cfg = WorldConfig(food_regrow_prob=rate)
+    if habitat:
+        cfg.grid_size, cfg.depth = habitat
+        cfg.periodic_plane = cfg.depth == 1
+    world = World(cfg, AgentConfig(), np.random.default_rng(seed))
     world.spawn_founders(np.random.default_rng(seed + 1))
     agent = {
         "evolution": lambda: None,
-        "reinforce": lambda: REINFORCEAgent(world.obs_dim, NUM_ACTIONS),
+        "reinforce": lambda: REINFORCEAgent(world.obs_dim, world.n_actions),
         "individual": lambda: IndividualAgent(world),
         "lamarckian": lambda: LamarckianAgent(world),
     }[mode]()
     key = dict(mode=mode, regrowth=rate, seed=seed)
+
+    if habitat:
+        key["space"] = f"{world.ndim}D"
+    vertical = 0
 
     def record(step, kind, **fields):
         events.write(json.dumps(dict(**key, tick=step + 1, kind=kind, **fields)) + "\n")
@@ -45,10 +54,14 @@ def trial(mode, rate, seed, events):
             agent.observe(world, obs, actions, world.last_reward, live)
         reward += float(world.last_reward.sum())
         decisions += len(live)
+        if habitat:
+            vertical += int(np.count_nonzero(actions >= 5))
         population[i] = world.population()
         if not population[i]:
             extinct = i + 1
             break
+    if habitat:
+        key["vertical_attempts"] = vertical
     for end in range(25, STEPS + 1, 25):
         yield dict(**key, tick=end, population=population[end-1],
                    block_mean=population[end-25:end].mean(),
@@ -92,7 +105,7 @@ def plot(out, groups, sweep):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("study", choices=("bakeoff", "regrowth", "scarce"))
+    parser.add_argument("study", choices=("bakeoff", "regrowth", "scarce", "spatial"))
     args = parser.parse_args()
     sweep = args.study == "regrowth"
     out = Path("results/runs") / args.study
@@ -100,24 +113,34 @@ def main():
     config = dict(seeds=list(SEEDS), steps=STEPS, world=asdict(WorldConfig()),
                   agents=asdict(AgentConfig()), shared=asdict(REINFORCEConfig()),
                   individual_lr=0.005, numpy=np.__version__)
-    rate = .001 if args.study == "scarce" else WorldConfig().food_regrow_prob
+    spatial = args.study == "spatial"
+    habitats = [(40, 1), (10, 16)] if spatial else [None]
+    if spatial:
+        config["habitats"] = [asdict(WorldConfig(grid_size=g, depth=d,
+                               periodic_plane=d == 1, food_regrow_prob=.001))
+                               for g, d in habitats]
+        del config["world"]
+    rate = .001 if args.study in ("scarce", "spatial") else WorldConfig().food_regrow_prob
     conditions = ([("evolution", p) for p in RATES] if sweep else
                   [(m, rate) for m in MODES])
+    if spatial:
+        conditions = conditions[:2]
     config["conditions"] = conditions
     (out / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     groups = {}
     with (out / "events.jsonl").open("w") as events, (out / "metrics.csv").open("w") as metrics:
         writer = None
-        for mode, rate in conditions:
-            group = groups[rate if sweep else mode] = []
+        for (mode, rate), habitat in product(conditions, habitats):
+            label = f"{mode} {'2D' if habitat[1] == 1 else '3D'}" if spatial else mode
+            group = groups[rate if sweep else label] = []
             for seed in SEEDS:
-                rows = list(trial(mode, rate, seed, events))
+                rows = list(trial(mode, rate, seed, events, habitat=habitat))
                 if writer is None:
                     writer = csv.DictWriter(metrics, rows[0].keys(), lineterminator="\n")
                     writer.writeheader()
                 writer.writerows(rows)
                 group.append(rows)
-            print(mode, rate, [(r[-1]["extinction_tick"], r[-1]["late_population"],
+            print(label, rate, [(r[-1]["extinction_tick"], r[-1]["late_population"],
                                round(r[-1]["reward_per_action"], 5)) for r in group], flush=True)
     plot(out, groups, sweep)
 
