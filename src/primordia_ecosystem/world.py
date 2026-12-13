@@ -3,7 +3,7 @@
 Design notes:
   - One world, N <= max_agents entities stored in fixed-size arrays.
   - A boolean `alive` mask selects live rows; arrays never resize mid-run.
-  - Food is a (H, W) int8 grid; 0 = empty, 1 = food.
+  - Food is an (H, W) or (H, W, depth) int8 grid; 0 = empty, 1 = food.
   - All per-step updates are batched NumPy ops over alive agents.
   - Deterministic given a seeded Generator.
 """
@@ -14,9 +14,15 @@ import numpy as np
 
 STAY, NORTH, SOUTH, EAST, WEST = range(5)
 NUM_ACTIONS = 5
+UP, DOWN = 5, 6
 # Row/col delta per action, indexed as [action, (dy, dx)].
 ACTION_DELTA = np.array(
     [[0, 0], [-1, 0], [1, 0], [0, 1], [0, -1]], dtype=np.int32
+)
+
+
+VOXEL_DELTA = np.array(
+    [(*row, 0) for row in ACTION_DELTA] + [(0, 0, 1), (0, 0, -1)], dtype=np.int32
 )
 
 
@@ -26,6 +32,10 @@ class WorldConfig:
     food_regrow_prob: float = 0.012
     initial_food_fraction: float = 0.22
     max_agents: int = 300
+    depth: int = 1
+    # Opt into periodic vision and exclusive cells on the comparison plane.
+    # Volumes always use these rules.
+    periodic_plane: bool = False
 
 
 @dataclass
@@ -41,10 +51,10 @@ class AgentConfig:
     mutation_std: float = 0.08
 
 
-def gene_size(obs_radius: int) -> int:
-    patch = (2 * obs_radius + 1) ** 2
+def gene_size(obs_radius: int, dimensions: int = 2) -> int:
+    patch = (2 * obs_radius + 1) ** dimensions
     obs_dim = patch + 1  # patch + normalized energy
-    return obs_dim * NUM_ACTIONS + NUM_ACTIONS
+    return (obs_dim + 1) * (2 * dimensions + 1)
 
 
 class World:
@@ -59,16 +69,23 @@ class World:
         self.rng = rng
         H = W = world_cfg.grid_size
         self.H, self.W = H, W
+        if min(H, world_cfg.depth) < 1 or agent_cfg.obs_radius < 0:
+            raise ValueError("positive grid size and depth, nonnegative radius required")
+        self.shape = (H, W) if world_cfg.depth == 1 else (H, W, world_cfg.depth)
+        self.ndim = len(self.shape)
+        self.periodic = self.ndim == 3 or world_cfg.periodic_plane
+        self.deltas = VOXEL_DELTA if self.ndim == 3 else ACTION_DELTA
+        self.n_actions = len(self.deltas)
         self.r = agent_cfg.obs_radius
         self.patch_side = 2 * self.r + 1
-        self.obs_dim = self.patch_side ** 2 + 1
-        self.gene_dim = self.obs_dim * NUM_ACTIONS + NUM_ACTIONS
+        self.obs_dim = self.patch_side ** self.ndim + 1
+        self.gene_dim = gene_size(self.r, self.ndim)
 
-        self.food = (rng.random((H, W)) < world_cfg.initial_food_fraction).astype(np.int8)
+        self.food = (rng.random(self.shape) < world_cfg.initial_food_fraction).astype(np.int8)
 
         N = world_cfg.max_agents
         self.alive = np.zeros(N, dtype=bool)
-        self.pos = np.zeros((N, 2), dtype=np.int32)
+        self.pos = np.zeros((N, self.ndim), dtype=np.int32)
         self.energy = np.zeros(N, dtype=np.float32)
         self.age = np.zeros(N, dtype=np.int32)
         self.gene = np.zeros((N, self.gene_dim), dtype=np.float32)
@@ -84,7 +101,12 @@ class World:
         self.death_return_log: list[float] = []
         self.step_count = 0
         self._next_offspring_gen = 0
-        self._cached_occupancy = np.zeros((H, W), dtype=np.int32)
+        if self.periodic:
+            # Flat offsets into a periodically padded grid, independent of population.
+            padded = np.array(self.shape) + 2 * self.r
+            self.strides = np.cumprod([1, *padded[:0:-1]])[::-1].copy()
+            patch = np.indices((self.patch_side,) * self.ndim).reshape(self.ndim, -1)
+            self.offsets = self.strides @ patch
         # Optional event sink; set by experiment driver. Signature:
         #   sink(step:int, kind:str, **fields)
         self.event_sink = None
@@ -98,9 +120,10 @@ class World:
         idx = np.arange(n0)
         self.alive[idx] = True
         # Random non-overlapping positions.
-        cells = self.rng.permutation(self.H * self.W)[:n0]
-        self.pos[idx, 0] = cells // self.W
-        self.pos[idx, 1] = cells % self.W
+        if n0 > self.food.size:
+            raise ValueError("more founders than cells")
+        cells = self.rng.permutation(self.food.size)[:n0]
+        self.pos[idx] = np.stack(np.unravel_index(cells, self.shape), axis=1)
         self.energy[idx] = self.acfg.initial_energy
         self.age[idx] = 0
         self.gene[idx] = gene_rng.standard_normal((n0, self.gene_dim)) * init_scale
@@ -111,14 +134,8 @@ class World:
     # ---------- observation ----------
 
     def _build_occupancy(self) -> np.ndarray:
-        """(H, W) int count of live agents per cell (near-zero collisions)."""
-        occ = np.zeros((self.H, self.W), dtype=np.int32)
-        live = np.where(self.alive)[0]
-        if live.size == 0:
-            return occ
-        ys = self.pos[live, 0]
-        xs = self.pos[live, 1]
-        np.add.at(occ, (ys, xs), 1)
+        occ = np.zeros(self.shape, dtype=np.int32)
+        np.add.at(occ, tuple(self.pos[self.alive].T), 1)
         return occ
 
     def observe(self) -> tuple[np.ndarray, np.ndarray]:
@@ -127,10 +144,15 @@ class World:
         if live.size == 0:
             return live, np.zeros((0, self.obs_dim), dtype=np.float32)
         r = self.r
-        padded = np.pad(self.food, r, constant_values=0)
-        ys = self.pos[live, 0, None, None] + np.arange(2 * r + 1)[None, :, None]
-        xs = self.pos[live, 1, None, None] + np.arange(2 * r + 1)[None, None, :]
-        patches = padded[ys, xs].reshape(live.size, -1).astype(np.float32)
+        if self.periodic:
+            padded = np.pad(self.food, r, mode="wrap").ravel()
+            starts = self.pos[live] @ self.strides
+            patches = padded[starts[:, None] + self.offsets].astype(np.float32)
+        else:
+            padded = np.pad(self.food, r, constant_values=0)
+            ys = self.pos[live, 0, None, None] + np.arange(2 * r + 1)[None, :, None]
+            xs = self.pos[live, 1, None, None] + np.arange(2 * r + 1)[None, None, :]
+            patches = padded[ys, xs].reshape(live.size, -1).astype(np.float32)
         # Normalized energy (clipped to sensible scale).
         e_norm = np.clip(
             self.energy[live] / max(1.0, self.acfg.reproduce_energy), 0.0, 2.0
@@ -141,12 +163,12 @@ class World:
     # ---------- policy forward ----------
 
     def act(self, live: np.ndarray, obs: np.ndarray) -> np.ndarray:
-        """Per-agent linear policy. Softmax sample over NUM_ACTIONS."""
+        """Per-agent linear policy. Softmax sample over self.n_actions."""
         if live.size == 0:
             return np.zeros((0,), dtype=np.int32)
         g = self.gene[live]  # (n, gene_dim)
-        W = g[:, : self.obs_dim * NUM_ACTIONS].reshape(live.size, NUM_ACTIONS, self.obs_dim)
-        b = g[:, self.obs_dim * NUM_ACTIONS :]  # (n, NUM_ACTIONS)
+        W = g[:, : self.obs_dim * self.n_actions].reshape(live.size, self.n_actions, self.obs_dim)
+        b = g[:, self.obs_dim * self.n_actions :]  # (n, self.n_actions)
         logits = np.einsum("nao,no->na", W, obs) + b
         logits = logits - logits.max(axis=1, keepdims=True)
         probs = np.exp(logits)
@@ -183,7 +205,11 @@ class World:
     def _apply_moves(self, live: np.ndarray, actions: np.ndarray):
         if live.size == 0:
             return
-        delta = ACTION_DELTA[actions]  # (n, 2)
+        if self.periodic:
+            self._move_exclusive(live, actions)
+            self.energy[live] -= self.acfg.move_cost * (actions != STAY).astype(np.float32)
+            return
+        delta = ACTION_DELTA[actions]
         target = self.pos[live] + delta
         # Toroidal wrap to keep dynamics stable.
         target[:, 0] %= self.H
@@ -208,15 +234,32 @@ class World:
         moved = actions != STAY
         self.energy[live] -= self.acfg.move_cost * moved.astype(np.float32)
 
+    def _move_exclusive(self, live, actions):
+        """Resolve simultaneous moves, allowing swaps and blocking chains into stayers."""
+        target = (self.pos[live] + self.deltas[actions]) % self.shape
+        dest = np.ravel_multi_index(tuple(target.T), self.shape)
+        origin = np.ravel_multi_index(tuple(self.pos[live].T), self.shape)
+        # live is sorted, so first claim is the lowest slot ID.
+        _, first = np.unique(dest, return_index=True)
+        blocked = np.ones(len(live), dtype=bool)
+        blocked[first] = False
+        blocked |= dest == origin
+        reserved = np.zeros(self.food.size, dtype=bool)
+        while True:
+            reserved[origin[blocked]] = True
+            more = reserved[dest] & ~blocked
+            if not more.any():
+                break
+            blocked |= more
+        self.pos[live[~blocked]] = target[~blocked]
+
     def _eat(self, live: np.ndarray):
         if live.size == 0:
             return
-        ys, xs = self.pos[live, 0], self.pos[live, 1]
-        on_food = self.food[ys, xs] == 1
-        idx_eat = live[on_food]
+        idx_eat = live[self.food[tuple(self.pos[live].T)] == 1]
         if idx_eat.size:
             self.energy[idx_eat] += self.acfg.food_energy
-            self.food[self.pos[idx_eat, 0], self.pos[idx_eat, 1]] = 0
+            self.food[tuple(self.pos[idx_eat].T)] = 0
 
     def _reproduce_and_die(self, live: np.ndarray):
         if live.size == 0:
@@ -243,7 +286,7 @@ class World:
             self.age[die_ids] = 0
             self.lifetime_return[die_ids] = 0.0
 
-        # Reproduce: energy > reproduce_energy, cell has an empty 4-neighbor.
+        # Reproduce: energy > reproduce_energy, cell has an empty face neighbor.
         survivors = live[~die_mask]
         rep_mask = self.energy[survivors] >= self.acfg.reproduce_energy
         rep_parents = survivors[rep_mask]
@@ -251,23 +294,20 @@ class World:
             return
 
         occ = self._build_occupancy()
-        # Try each 4-neighbor in a random order per parent.
-        order = self.rng.permutation(4)
+        # Share one randomized neighbor order across parents this tick.
+        order = self.rng.permutation(self.n_actions - 1)
         for idx in rep_parents:
             placed = False
-            py, px = self.pos[idx]
             for d_idx in order:
-                dy, dx = ACTION_DELTA[d_idx + 1]  # skip STAY
-                ty = (py + dy) % self.H
-                tx = (px + dx) % self.W
-                if occ[ty, tx] == 0:
+                cell = tuple((self.pos[idx] + self.deltas[d_idx + 1]) % self.shape)
+                if occ[cell] == 0:
                     # Find a free slot in agent arrays.
                     free = np.where(~self.alive)[0]
                     if free.size == 0:
                         return  # population capped
                     child = int(free[0])
                     self.alive[child] = True
-                    self.pos[child] = (ty, tx)
+                    self.pos[child] = cell
                     self.energy[child] = self.acfg.reproduce_cost
                     self.age[child] = 0
                     self.parent[child] = idx
@@ -277,7 +317,7 @@ class World:
                     noise = self.rng.standard_normal(self.gene_dim).astype(np.float32)
                     self.gene[child] = self.gene[idx] + noise * np.float32(self.acfg.mutation_std)
                     self.lifetime_return[child] = 0.0
-                    occ[ty, tx] = 1
+                    occ[cell] = 1
                     self.energy[idx] -= self.acfg.reproduce_cost
                     if self.event_sink is not None:
                         self.event_sink(
@@ -294,7 +334,7 @@ class World:
 
     def _regrow_food(self):
         empty = self.food == 0
-        regrow = self.rng.random((self.H, self.W)) < self.wcfg.food_regrow_prob
+        regrow = self.rng.random(self.shape) < self.wcfg.food_regrow_prob
         self.food[empty & regrow] = 1
 
     # ---------- snapshotting ----------

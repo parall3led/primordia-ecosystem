@@ -28,7 +28,7 @@ def _make_agent(mode: str, world: World):
     if mode == "evolution":
         return WorldInlineAgent()
     if mode == "reinforce":
-        return REINFORCEAgent(obs_dim=world.obs_dim, n_actions=5)
+        return REINFORCEAgent(obs_dim=world.obs_dim, n_actions=world.n_actions)
     raise ValueError(f"unknown mode: {mode}")
 
 
@@ -40,6 +40,7 @@ def run(
     steps: int = 4000,
     snapshot_every: int = 20,
     grid_size: int = 40,
+    depth: int = 1,
     initial_population: int = 50,
     max_agents: int = 300,
     mutation_std: float = 0.08,
@@ -55,7 +56,7 @@ def run(
     rng = np.random.default_rng(seed)
     gene_rng = np.random.default_rng(seed + 1)
     wcfg = WorldConfig(
-        grid_size=grid_size,
+        grid_size=grid_size, depth=depth,
         food_regrow_prob=food_regrow,
         max_agents=max_agents,
     )
@@ -138,14 +139,15 @@ def run(
 
     # Persist snapshots compactly.
     snap_path = run_dir / "snapshots.npz"
-    np.savez_compressed(
-        snap_path,
-        steps=np.array([s["step"] for s in snapshots]),
-        food=np.stack([s["food"] for s in snapshots]),
-        agent_pos=np.array([s["agent_pos"] for s in snapshots], dtype=object),
-        agent_energy=np.array([s["agent_energy"] for s in snapshots], dtype=object),
-        agent_generation=np.array([s["agent_generation"] for s in snapshots], dtype=object),
-    )
+    fields = ("agent_pos", "agent_energy", "agent_generation")
+    if world.ndim == 3:
+        # Ragged frames as numeric arrays so a viewer can load without pickle.
+        arrays = {k: np.concatenate([s[k] for s in snapshots]) for k in fields}
+        arrays["offsets"] = np.cumsum([0] + [len(s["agent_pos"]) for s in snapshots])
+    else:
+        arrays = {k: np.array([s[k] for s in snapshots], dtype=object) for k in fields}
+    np.savez_compressed(snap_path, steps=np.array([s["step"] for s in snapshots]),
+                        food=np.stack([s["food"] for s in snapshots]), **arrays)
 
     # Config dump for reproducibility.
     (run_dir / "config.json").write_text(json.dumps({
@@ -187,6 +189,7 @@ def main():
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--steps", type=int, default=4000)
     p.add_argument("--snapshot-every", type=int, default=20)
+    p.add_argument("--depth", type=int, default=1, help="1 for legacy 2D, >1 for voxels")
     p.add_argument("--grid-size", type=int, default=40)
     p.add_argument("--initial-population", type=int, default=50)
     p.add_argument("--max-agents", type=int, default=300)
@@ -200,7 +203,7 @@ def main():
         args.out,
         mode=args.mode,
         seed=args.seed, steps=args.steps, snapshot_every=args.snapshot_every,
-        grid_size=args.grid_size, initial_population=args.initial_population,
+        grid_size=args.grid_size, depth=args.depth, initial_population=args.initial_population,
         max_agents=args.max_agents, mutation_std=args.mutation_std,
         food_regrow=args.food_regrow, run_id=args.run_id,
         log_events=not args.no_events,
