@@ -66,22 +66,30 @@ def plot_curves(run_dir: Path, out_path: Path | None = None) -> Path:
     return out_path
 
 
-def animate_world(run_dir: Path, out_path: Path | None = None, fps: int = 20) -> Path:
+def animate_world(run_dir: Path, out_path: Path | None = None, fps: int | None = None) -> Path:
     snap_path = run_dir / "snapshots.npz"
-    data = np.load(snap_path, allow_pickle=True)
-    steps = data["steps"]
-    food = data["food"]  # (T, H, W)
-    pos = data["agent_pos"]  # object array of (n_i, 2) per frame
-    gen = data["agent_generation"]
-    if food.ndim == 4:
+    with np.load(snap_path) as data:
+        volume = "offsets" in data
+    if volume:
+        fps = fps or 8
         from .volume import Replay
         replay = Replay(run_dir)
         replay.setup()
-        anim = FuncAnimation(replay.fig, replay.draw, frames=len(steps), interval=1000/fps)
+        steps = replay.steps
+
+        def orbit(i):
+            replay.ax.view_init(elev=22, azim=-48 + 360 * i / len(steps))
+            return replay.draw(i)
+
+        anim = FuncAnimation(replay.fig, orbit, frames=len(steps), interval=1000/fps)
         path = out_path or run_dir / "replay.gif"
-        anim.save(path, writer=PillowWriter(fps=fps))
+        anim.save(path, writer=PillowWriter(fps=fps), dpi=85)
         plt.close(replay.fig)
         return path
+    fps = fps or 20
+    with np.load(snap_path, allow_pickle=True) as data:
+        steps, food = data["steps"], data["food"]
+        pos, gen = data["agent_pos"], data["agent_generation"]
     T, H, W = food.shape
 
     food_cmap = ListedColormap(["#0e1512", "#2b7a0b"])  # empty, food
@@ -131,8 +139,13 @@ def main():
     p.add_argument("run_dir", type=Path)
     p.add_argument("--no-anim", action="store_true", help="Skip animation (faster).")
     args = p.parse_args()
-    curves_path = plot_curves(args.run_dir)
-    print(f"Wrote curves: {curves_path}")
+    # Multi-condition studies already have their own comparative curves.
+    with (args.run_dir / "metrics.csv").open() as f:
+        single_run = "mean_energy" in next(csv.reader(f))
+    if single_run:
+        print(f"Wrote curves: {plot_curves(args.run_dir)}")
+    elif args.no_anim:
+        p.error("Use bakeoff to regenerate comparative curves.")
     if not args.no_anim:
         anim_path = animate_world(args.run_dir)
         print(f"Wrote animation: {anim_path}")

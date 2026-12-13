@@ -13,22 +13,14 @@ No extra dependencies beyond numpy + matplotlib.
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import numpy as np
-import matplotlib
-
-# Pick an interactive backend. matplotlib picks a sensible one by default on
-# macOS/Linux; we only guard against the headless "Agg" backend.
-if matplotlib.get_backend().lower() == "agg":
-    try:
-        matplotlib.use("TkAgg")
-    except Exception:
-        # Fall back to whatever interactive backend is available.
-        pass
 
 import matplotlib.pyplot as plt
 from matplotlib.widgets import Slider, Button
 from matplotlib.colors import ListedColormap
 
+from .habitat import Habitat
 from .world import World, WorldConfig, AgentConfig
 
 
@@ -37,6 +29,7 @@ FOOD_CMAP = ListedColormap(["#0e1512", "#2b7a0b"])
 
 def _spawn(cfg_overrides: dict) -> World:
     wcfg = WorldConfig(
+        depth=cfg_overrides.get("depth", 1),
         grid_size=cfg_overrides.get("grid_size", 40),
         food_regrow_prob=cfg_overrides.get("food_regrow_prob", 0.012),
         max_agents=cfg_overrides.get("max_agents", 300),
@@ -54,7 +47,86 @@ def _spawn(cfg_overrides: dict) -> World:
     return world
 
 
-def run_gui(grid_size: int = 40, seed: int = 7, steps_per_frame: int = 2) -> None:
+class LiveHabitat(Habitat):
+    """Tune an evolving population while the camera stays under user control."""
+
+    def __init__(self, grid_size, depth, seed, steps_per_frame):
+        self.settings = dict(grid_size=grid_size, depth=depth, seed=seed)
+        self.steps_per_frame = steps_per_frame
+        self.running = self.show_food = True
+        self.world = _spawn(self.settings)
+        self.shape = self.world.shape
+        self.canvas("Live evolution", controls=True)
+        self.samples = deque(maxlen=400)
+        self.layer = self.slider([.12, .19, .26, .025], "Z (−1 all)", -1, depth-1, -1, 1)
+        self.parameters = {
+            "food_regrow_prob": self.slider([.12, .125, .26, .025], "Regrowth", 0, .05, .012),
+            "mutation_std": self.slider([.12, .06, .26, .025], "Mutation", 0, .3, .08),
+            "move_cost": self.slider([.57, .125, .26, .025], "Move cost", 0, 1, .25),
+            "reproduce_energy": self.slider([.57, .06, .26, .025], "Reproduce at", 10, 60, 24, 1),
+        }
+        self.pause = self.button([.51, .18, .12, .052], "Pause", self.toggle)
+        self.reset_button = self.button([.65, .18, .12, .052], "Reset", self.reset)
+        self.food_button = self.button([.79, .18, .14, .052], "Hide food", self.visibility)
+        self.layer.on_changed(self.redraw)
+        self.fig.canvas.mpl_connect("key_press_event", self.key)
+        self.timer = self.fig.canvas.new_timer(interval=80)
+        self.timer.add_callback(self.advance)
+        self.record()
+        self.redraw()
+
+    def record(self):
+        self.samples.append((self.world.step_count, self.world.population()))
+
+    def redraw(self, _=None):
+        w = self.world
+        self.history(*zip(*self.samples))
+        self.render(w.step_count, w.pos[w.alive], w.energy[w.alive], w.food,
+                    self.layer.val, self.show_food)
+        self.fig.canvas.draw_idle()
+
+    def advance(self):
+        if not self.running:
+            return
+        self.world.wcfg.food_regrow_prob = self.parameters["food_regrow_prob"].val
+        for name in ("mutation_std", "move_cost", "reproduce_energy"):
+            setattr(self.world.acfg, name, self.parameters[name].val)
+        for _ in range(self.steps_per_frame):
+            self.world.step()
+            self.record()
+        self.redraw()
+
+    def key(self, event):
+        if event.key == " ":
+            self.toggle()
+        elif event.key == "r":
+            self.reset()
+
+    def toggle(self, _=None):
+        self.running = not self.running
+        self.pause.label.set_text("Pause" if self.running else "Resume")
+        self.fig.canvas.draw_idle()
+
+    def visibility(self, _=None):
+        self.show_food = not self.show_food
+        self.food_button.label.set_text("Hide food" if self.show_food else "Show food")
+        self.redraw()
+
+    def reset(self, _=None):
+        self.settings["seed"] += 1
+        self.settings.update({name: slider.val for name, slider in self.parameters.items()})
+        self.world = _spawn(self.settings)
+        self.samples.clear()
+        self.record()
+        self.redraw()
+
+
+def run_gui(grid_size: int = 40, seed: int = 7, steps_per_frame: int = 2, depth: int = 1) -> None:
+    if depth > 1:
+        viewer = LiveHabitat(grid_size, depth, seed, steps_per_frame)
+        viewer.timer.start()
+        plt.show()
+        return
     state = {
         "world": _spawn({"grid_size": grid_size, "seed": seed}),
         "running": True,
@@ -201,10 +273,13 @@ def run_gui(grid_size: int = 40, seed: int = 7, steps_per_frame: int = 2) -> Non
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--grid-size", type=int, default=40)
+    p.add_argument("--depth", type=int, default=1, help="Use a voxel habitat for depth > 1")
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--steps-per-frame", type=int, default=2)
     args = p.parse_args()
-    run_gui(grid_size=args.grid_size, seed=args.seed, steps_per_frame=args.steps_per_frame)
+    if min(args.depth, args.grid_size, args.steps_per_frame) < 1:
+        p.error("dimensions and steps per frame must be positive")
+    run_gui(grid_size=args.grid_size, depth=args.depth, seed=args.seed, steps_per_frame=args.steps_per_frame)
 
 
 if __name__ == "__main__":

@@ -68,7 +68,7 @@ def test_voxel_replay_scrubbing_and_empty_layer(tmp_path):
     folder = run(tmp_path, mode="reinforce", grid_size=5, depth=6,
                  initial_population=1, steps=5, snapshot_every=1)
     replay = Replay(folder)
-    replay.setup()
+    replay.setup(interactive=True)
     replay.controls()
     time, layer, *_ = replay.widgets
     time.set_val(len(replay.steps)-1)
@@ -79,3 +79,32 @@ def test_voxel_replay_scrubbing_and_empty_layer(tmp_path):
     replay.fig.canvas.draw()
     assert "Food hidden" in replay.stats.get_text()
     plt.close(replay.fig)
+    from primordia_ecosystem.visualize import animate_world
+    assert animate_world(folder).stat().st_size > 0
+
+
+def test_live_view_preserves_camera_and_settings():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from primordia_ecosystem.gui import LiveHabitat
+
+    view = LiveHabitat(10, 6, 101, 2)
+    view.ax.view_init(25, 62)
+    view.parameters["food_regrow_prob"].set_val(.003)
+    view.advance()
+    assert view.world.step_count == 2 and len(view.samples) == 3
+    assert view.world.wcfg.food_regrow_prob == .003
+    view.toggle()
+    view.advance()
+    assert view.world.step_count == 2
+    view.layer.set_val(3)
+    view.visibility()
+    assert "Layer 3" in view.stats.get_text() and "Food hidden" in view.stats.get_text()
+    assert view.line.get_ydata()[-1] == view.world.population()
+    view.reset()
+    assert view.world.step_count == 0 and len(view.samples) == 1
+    assert view.world.shape == (10, 10, 6)
+    assert view.world.wcfg.food_regrow_prob == .003
+    assert view.ax.azim == 62 and not view.running
+    plt.close(view.fig)
