@@ -39,3 +39,28 @@ def test_deaths_eventually_logged():
         w.step()
     # Over 200 steps with max_age=80 we expect at least one death.
     assert len(w.death_age_log) > 0
+
+
+def test_inheritance_and_slot_reuse():
+    from primordia_ecosystem.agents import IndividualAgent, LamarckianAgent
+    for cls in (IndividualAgent, LamarckianAgent):
+        w = _tiny_world()
+        w.acfg.mutation_std = 0
+        w.food.fill(0)
+        agent = cls(w)
+        original = w.gene[0].copy()
+        live, obs = w.observe()
+        agent.act(w, obs, live)
+        live, obs, actions = w.step(np.ones(len(live), dtype=int))
+        agent.observe(w, obs, actions, w.last_reward, live)
+        learned = agent.weights[0].copy()
+        assert not np.array_equal(original, learned)
+        w.energy[0] = 30
+        w.energy[1] = 0
+        w.food.fill(0)
+        agent.act(w, w.observe()[1], live)
+        live, obs, actions = w.step(np.ones(len(live), dtype=int))
+        agent.observe(w, obs, actions, w.last_reward, live)
+        assert w.parent[1] == 0
+        agent.act(w, w.observe()[1], live)
+        np.testing.assert_array_equal(agent.weights[1], learned if cls is LamarckianAgent else original)

@@ -61,8 +61,8 @@ class REINFORCEAgent(BaseAgent):
     After every `update_every` world steps we aggregate (obs, action, reward)
     triples, compute the advantage `R - b`, and apply a policy-gradient step.
     This replaces the evolutionary inheritance mechanism as the source of
-    learning; mutation on reproduction can still be left on (it then functions
-    as exploration noise).
+    learning; mutation on reproduction affects unused genes only (it provides
+    no exploration).
     """
     name = "reinforce"
 
@@ -90,7 +90,7 @@ class REINFORCEAgent(BaseAgent):
         if obs.shape[0] == 0:
             return np.zeros((0,), dtype=np.int32)
         probs = self._forward(obs)
-        u = np.random.random(obs.shape[0])
+        u = world.rng.random(obs.shape[0])
         cdf = np.cumsum(probs, axis=1)
         return (u[:, None] < cdf).argmax(axis=1).astype(np.int32)
 
@@ -135,3 +135,41 @@ class REINFORCEAgent(BaseAgent):
         self._act_buf.clear()
         self._rew_buf.clear()
         self._steps_since_update = 0
+
+
+class IndividualAgent(BaseAgent):
+    """One-step score gradient per individual. Learn after births each tick."""
+
+    def __init__(self, world, lr=0.005):
+        self.lr = lr
+        self.weights = world.gene.copy()
+
+    def act(self, world, obs, live_idx):
+        newborn = live_idx[world.birth_step[live_idx] == world.step_count]
+        self.weights[newborn] = world.gene[newborn]
+        g = self.weights[live_idx]
+        n = world.gene_dim // (world.obs_dim + 1)
+        W = g[:, :-n].reshape(len(g), n, world.obs_dim)
+        logits = np.einsum("nao,no->na", W, obs) + g[:, -n:]
+        p = np.exp(logits - logits.max(axis=1, keepdims=True))
+        self.probs = p / p.sum(axis=1, keepdims=True)
+        u = world.rng.random(len(g))
+        return (u[:, None] < self.probs.cumsum(axis=1)).argmax(axis=1)
+
+    def observe(self, world, obs, actions, rewards, live_before):
+        # Never credit a replacement child for the previous occupant's action.
+        keep = world.alive[live_before] & (world.birth_step[live_before] < world.step_count)
+        ids = live_before[keep]
+        score = -self.probs[keep]
+        score[np.arange(len(ids)), actions[keep]] += 1
+        score *= (self.lr * rewards[ids])[:, None]
+        grad = (score[:, :, None] * obs[keep, None, :]).reshape(len(ids), world.obs_dim * score.shape[1])
+        self.weights[ids] += np.concatenate((grad, score), axis=1)
+
+
+class LamarckianAgent(IndividualAgent):
+    """Write updates directly to the genome copied at the next reproduction."""
+
+    def __init__(self, world, lr=0.005):
+        super().__init__(world, lr)
+        self.weights = world.gene
