@@ -28,7 +28,21 @@ Population records ──→ metrics, lineage, replay
 Training and evolution controller
 ```
 
-Separate world dynamics from agents, learning algorithms, and experiment protocols. Use a deterministic step function with seeded randomness. Start with a Python environment and vectorized arrays if needed. Store concise episode summaries and sampled trajectories rather than every internal value. Provide a replay viewer that can show agents, resources, births, deaths, and communication events.
+The main constraint is producing many generations and independent runs quickly enough to compare outcomes. Separate world dynamics from agents, learning algorithms, and experiment protocols. Make the world step deterministic given actions and a seed. Represent agents and resources in dense arrays, update them in batches, and avoid per-agent Python work in the hot loop where practical. Training should run without rendering and retain only compact summaries plus occasional sampled trajectories. Replay reads those saved trajectories in a separate process.
+
+```text
+Seeded batched worlds → vectorized observations → shared policy inference
+          ↑                                         ↓
+          └──────── batched actions and transitions ←┘
+                              ↓
+             rewards, births, deaths, lineage summaries
+                              ↓
+       learner / evolutionary selector → checkpointed population
+                              ↓
+               held-out runs and replay capture
+```
+
+Begin with scripted policies and simple evolutionary search over small policy parameters. This gives a cheap baseline and may suit inherited traits better than gradient RL. Add PPO or another policy-gradient method for within-lifetime learning when the task has a useful reward signal. Treat population evolution and individual learning as separate, swappable components. Avoid independent neural networks for every creature at first. Shared policies with agent-local state are far cheaper and make controlled comparisons easier.
 
 ## Growth path
 
@@ -39,6 +53,8 @@ Separate world dynamics from agents, learning algorithms, and experiment protoco
 5. **Changing worlds** — introduce seasons, disturbances, and resource shifts to study adaptation and collapse.
 6. **Open-ended experiments** — allow configurable rules, larger populations, long-running jobs, checkpoints, and branching experiments from saved worlds.
 7. **Scientific extensions** — test population diversity, specialization, norms, and the stability of cooperation across seeds and conditions.
+
+Keep a fast simulation tier for training and a slower, more detailed tier for selected evaluation runs. Add parallel seeds before increasing visual or physical detail. If profiling shows the world update is the bottleneck, move that update into compiled or vectorized code while preserving the same environment contract.
 
 ## Research questions
 
@@ -68,4 +84,4 @@ tests/
 results/
 ```
 
-Keep the simulation and experiment definitions small and composable. Start with one species and a handful of actions. Add multi-agent RL only after the environment produces clear, inspectable outcomes with simple policies.
+Keep the simulation and experiment definitions small and composable. Start with one species and a handful of actions. Measure world steps per second, generations per hour, and outcome variance across seeds. Add multi-agent RL only when simple policies establish that learning is needed. Optimize for useful, reproducible comparisons per hour, not population size alone.
