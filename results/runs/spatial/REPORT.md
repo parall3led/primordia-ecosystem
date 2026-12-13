@@ -45,11 +45,16 @@ not isolate a cause or establish transfer to new worlds.
 
 ![REINFORCE on seed 101 at tick 201](volume.png)
 
-From the repository root, open the bundled replay or regenerate the sweep.
+[Watch the rotating 3D replay](replay.gif). Its 76 frames use the recorded
+positions and food grids. The vertical line follows the current tick on the
+whole-population chart. The camera rotates once over the trial.
+
+From the repository root, open the bundled replay, export the GIF or regenerate the sweep.
 
 ```bash
 export PYTHONPATH=src
 python3 -m primordia_ecosystem.volume results/runs/spatial
+python3 -m primordia_ecosystem.visualize results/runs/spatial
 python3 -m primordia_ecosystem.bakeoff spatial
 ```
 

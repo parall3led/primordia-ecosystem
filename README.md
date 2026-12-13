@@ -10,17 +10,26 @@ pressure.
 
 ## Explore the 3D habitat
 
-![Interactive voxel replay preview](results/runs/spatial/volume.png)
+![3D habitat rotating through 1,500 ticks with a synchronized population chart](results/runs/spatial/replay.gif)
 
-Run the bundled replay locally with NumPy and matplotlib.
+Start a **live 3D population** or inspect the recorded REINFORCE run.
+
+```bash
+PYTHONPATH=src python3 -m primordia_ecosystem.gui --grid-size 10 --depth 16
+```
+
+For the recorded 3D trial, run
 
 ```bash
 PYTHONPATH=src python3 -m primordia_ecosystem.volume results/runs/spatial
 ```
 
-Drag to rotate, scroll to zoom, play or scrub frames, hide food, or select
-a Z layer (−1 shows all). Squares are food. Circles show agent energy.
-The viewer plays recorded states. The existing live tuner remains 2D.
+Drag to rotate, scroll to zoom, hide food, or select a Z layer (−1 shows
+all). Mint squares mark food. Agent colors range from violet at zero energy
+to pale yellow at 24 or above. Counts reflect the selected layer. The chart
+tracks the entire population. The replay lets you scrub time. The live
+evolution tuner shows the last 400 ticks and lets you change the environment
+while agents move. [Open a high-resolution still](results/runs/spatial/volume.png).
 
 Train a new population in a 10×10×16 habitat. Use `--mode evolution` for
 inherited policies. Omit `--depth` for the original 2D simulation.
@@ -124,7 +133,7 @@ PYTHONPATH=src python3 -m primordia_ecosystem.gui
 
 Opens a matplotlib window with:
 
-- Live world render (food in green, agents colored by generation).
+- The default plane colors agents by generation. Add `--grid-size 10 --depth 16` for 3D with energy colors.
 - Rolling population plot.
 - Sliders for `food regrow p`, `mutation std`, `move cost`, `reproduce E` —
   they take effect on the next step.
@@ -144,7 +153,7 @@ Written to `results/runs/<run_id>/`:
 | `events.jsonl` | one line per birth/death with full detail |
 | `snapshots.npz` | sampled world states for the animated replay |
 | `curves.png` | 4-panel summary (population, max gen, diversity, deaths) |
-| `replay.gif` | animated world, agents colored by generation |
+| `replay.gif` | animated 2D population or orbiting 3D habitat |
 | `observations.md` | auto-analyzer's notable events for this run |
 | `REPORT.md` | self-contained findings report (embeds figures) |
 | `config.json` | full config dump for reproducibility |
@@ -214,7 +223,9 @@ src/primordia_ecosystem/
   experiment.py     CLI: runs a world, logs metrics + events
   visualize.py      CLI: curves PNG + replay GIF
   report.py         CLI: findings REPORT.md with embedded figures
-  gui.py            CLI: live interactive tuner (matplotlib widgets)
+  gui.py            CLI: live interactive 2D or 3D tuner
+  volume.py         CLI: interactive 3D replay and PNG export
+  habitat.py        shared 3D scene and population history
 configs/
   default.yaml      reference config (dataclass defaults are source of truth)
 results/
