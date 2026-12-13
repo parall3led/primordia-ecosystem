@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.DS_Store
+
+# Ignore all per-run artifacts by default; the showcase `main/` run is kept
+# so GitHub can render curves.png, replay.gif, and REPORT.md inline.
+results/runs/*
+!results/runs/main/
+# snapshots.npz is a binary cache; curves/gif are the artifacts that matter.
+results/runs/main/snapshots.npz
