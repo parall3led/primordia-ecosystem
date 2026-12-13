@@ -73,6 +73,15 @@ def animate_world(run_dir: Path, out_path: Path | None = None, fps: int = 20) ->
     food = data["food"]  # (T, H, W)
     pos = data["agent_pos"]  # object array of (n_i, 2) per frame
     gen = data["agent_generation"]
+    if food.ndim == 4:
+        from .volume import Replay
+        replay = Replay(run_dir)
+        replay.setup()
+        anim = FuncAnimation(replay.fig, replay.draw, frames=len(steps), interval=1000/fps)
+        path = out_path or run_dir / "replay.gif"
+        anim.save(path, writer=PillowWriter(fps=fps))
+        plt.close(replay.fig)
+        return path
     T, H, W = food.shape
 
     food_cmap = ListedColormap(["#0e1512", "#2b7a0b"])  # empty, food

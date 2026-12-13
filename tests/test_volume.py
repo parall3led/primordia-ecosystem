@@ -57,3 +57,25 @@ def test_shared_policy_and_regrowth():
     agent.update()
     assert agent.W.any() and w.food.all()
     assert w.snapshot()["agent_pos"].shape == (3, 3)
+
+
+def test_voxel_replay_scrubbing_and_empty_layer(tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from primordia_ecosystem.experiment import run
+    from primordia_ecosystem.volume import Replay
+    folder = run(tmp_path, mode="reinforce", grid_size=5, depth=6,
+                 initial_population=1, steps=5, snapshot_every=1)
+    replay = Replay(folder)
+    replay.setup()
+    replay.controls()
+    time, layer, *_ = replay.widgets
+    time.set_val(len(replay.steps)-1)
+    layer.set_val((replay.pos[-1, 2] + 1) % 6)
+    replay.fig.canvas.draw()
+    assert "0 agents" in replay.stats.get_text()
+    replay.draw(0, show_food=False)
+    replay.fig.canvas.draw()
+    assert "Food hidden" in replay.stats.get_text()
+    plt.close(replay.fig)
