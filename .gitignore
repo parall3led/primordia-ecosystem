@@ -11,3 +11,6 @@ results/runs/*
 !results/runs/main/
 # snapshots.npz is a binary cache; curves/gif are the artifacts that matter.
 results/runs/main/snapshots.npz
+!results/runs/bakeoff/
+!results/runs/regrowth/
+!results/runs/scarce/
