@@ -40,3 +40,11 @@ insights can be added by editing a run's section directly.
 - Sutton flagged higher mean late population for shared RL but lower reward per action than evolution.
 - Smolin found inheritance of learned updates won 3/5 pairs yet averaged 1.19 fewer agents than the individual control.
 - Shulman marks this exploratory because the sweep informed rate selection.
+
+## 2026-12-13 — [Spatial survival](runs/spatial/REPORT.md)
+
+- **Nagel** counted a fivefold increase in local food indicators, from 25 to 125.
+- **Van Fraassen** saw all 20 worlds survive. Late population separated the conditions.
+- **Pearl** matched 1,600 cells and periodic rules. Both policies supported fewer agents in 3D on every paired seed.
+- **Thrun** verified vertical wrap, occupancy conflicts and vertical births. Default 2D state matched the original after 500 seeded ticks.
+- **Abbeel** measured 28.67% vertical actions for REINFORCE, near the uniform 28.57% reference. Vertical specialization remains unproven.

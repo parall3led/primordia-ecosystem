@@ -1,0 +1,56 @@
+{
+  "seeds": [
+    101,
+    102,
+    103,
+    104,
+    105
+  ],
+  "steps": 1500,
+  "agents": {
+    "initial_population": 50,
+    "initial_energy": 16.0,
+    "move_cost": 0.25,
+    "food_energy": 6.0,
+    "reproduce_energy": 24.0,
+    "reproduce_cost": 12.0,
+    "max_age": 220,
+    "obs_radius": 2,
+    "mutation_std": 0.08
+  },
+  "shared": {
+    "lr": 0.005,
+    "baseline_decay": 0.99,
+    "update_every": 50
+  },
+  "individual_lr": 0.005,
+  "numpy": "2.0.2",
+  "habitats": [
+    {
+      "grid_size": 40,
+      "food_regrow_prob": 0.001,
+      "initial_food_fraction": 0.22,
+      "max_agents": 300,
+      "depth": 1,
+      "periodic_plane": true
+    },
+    {
+      "grid_size": 10,
+      "food_regrow_prob": 0.001,
+      "initial_food_fraction": 0.22,
+      "max_agents": 300,
+      "depth": 16,
+      "periodic_plane": false
+    }
+  ],
+  "conditions": [
+    [
+      "evolution",
+      0.001
+    ],
+    [
+      "reinforce",
+      0.001
+    ]
+  ]
+}

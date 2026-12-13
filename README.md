@@ -8,6 +8,38 @@ pressure.
 > Research direction and architecture are in [`PLAN.md`](./PLAN.md). The first
 > working experiment and how to reproduce it are below.
 
+## Explore the 3D habitat
+
+![Interactive voxel replay preview](results/runs/spatial/volume.png)
+
+Run the bundled replay locally with NumPy and matplotlib.
+
+```bash
+PYTHONPATH=src python3 -m primordia_ecosystem.volume results/runs/spatial
+```
+
+Drag to rotate, scroll to zoom, play or scrub frames, hide food, or select
+a Z layer (−1 shows all). Squares are food. Circles show agent energy.
+The viewer plays recorded states. The existing live tuner remains 2D.
+
+Train a new population in a 10×10×16 habitat. Use `--mode evolution` for
+inherited policies. Omit `--depth` for the original 2D simulation.
+
+```bash
+export PYTHONPATH=src
+python3 -m primordia_ecosystem.experiment --grid-size 10 --depth 16 \
+  --mode reinforce --steps 1500 --food-regrow .001 --seed 101 --run-id voxel_demo
+python3 -m primordia_ecosystem.volume results/runs/voxel_demo
+```
+
+The third axis adds up and down to the five original actions. Food,
+movement, births, collisions and observations all use voxel coordinates
+(row, column, depth). At radius two, a policy sees a 5×5×5 patch and energy.
+The [matched survival study](results/runs/spatial/REPORT.md) found that
+all 20 worlds survived, with smaller late populations in 3D for both policies.
+
+## Original 2D run
+
 ![learning curves](results/runs/main/curves.png)
 
 The animated replay — GitHub renders this inline:
