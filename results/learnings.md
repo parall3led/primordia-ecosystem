@@ -27,3 +27,16 @@ insights can be added by editing a run's section directly.
 **Notable:**
 - Mean lifespan 207.7 steps — agents live long enough to exhibit learned/inherited strategies.
 
+
+## [Bake-off](runs/bakeoff/REPORT.md)
+- Shulman recorded 5/5 shared RL ties with evolution over the last 500 ticks.
+- Dennett flagged the ceiling. All four policies held 300, leaving learning's contribution unresolved.
+
+## [Regrowth](runs/regrowth/REPORT.md)
+- Shulman found 0/5 survivors at 0.00025, 1/5 at 0.0005 and 5/5 at 0.001.
+- Karpathy flagged coincident capped durations. The survival panel counts censored worlds.
+
+## [Scarcity](runs/scarce/REPORT.md)
+- Sutton flagged higher mean late population for shared RL but lower reward per action than evolution.
+- Smolin found inheritance of learned updates won 3/5 pairs yet averaged 1.19 fewer agents than the individual control.
+- Shulman marks this exploratory because the sweep informed rate selection.

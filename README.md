@@ -55,14 +55,14 @@ agent.update()       →  policy-gradient step (or evolutionary no-op)
 ```
 
 - The reward signal is **per-step change in agent energy** (eating adds energy;
-  moving costs energy; dying stops rewards). That's the simplest signal that
+  moving costs energy; reproduction transfers are excluded). That's the simplest signal that
   captures survival utility.
 - `World.lifetime_return` is the per-agent cumulative reward from birth. At
   death it is appended to `death_return_log` and emitted as an event, so
   evolutionary selection and policy-gradient learning can both use it.
 - `BaseAgent` is the seam. `WorldInlineAgent` is the evolutionary baseline.
   `REINFORCEAgent` is a working pure-NumPy policy-gradient implementation —
-  tiny linear policy, baseline from a decaying average of batch returns,
+  tiny linear policy, baseline from a decaying average of immediate rewards,
   update every 50 steps.
 - Adding a new RL algorithm (actor-critic, PPO, etc.) is a new
   `BaseAgent` subclass; the env does not change.
@@ -153,15 +153,21 @@ Details and interpretation in [`results/runs/main/REPORT.md`](results/runs/main/
   replay data is heavier (sampled trajectories) and written once at end.
   Different cadences for different downstream consumers, on purpose.
 
-## Next experiments (from the plan)
+## Follow-up experiments
 
-1. **Within-lifetime learning bake-off.** Compare `evolution` vs `reinforce`
-   on the same seeds; does the policy gradient catch up to selection?
-2. **Harder worlds.** Reduce food regrowth; study extinction thresholds.
-3. **Communication / local signals.** Give agents a 1-bit broadcast channel
-   that reaches neighbors; measure whether it carries useful information.
-4. **Inheritance toggle.** Compare inherited weights vs. offspring retrained
-   from scratch to isolate what inheritance buys.
+- [Policy bake-off](results/runs/bakeoff/REPORT.md) — all four policies tied at the cap.
+- [Extinction sweep](results/runs/regrowth/REPORT.md) — one of five survived at 0.0005 regrowth.
+- [Exploratory scarcity comparison](results/runs/scarce/REPORT.md) — shared RL matched or exceeded evolution in three of five pairs.
+
+See the [paired protocol](PROTOCOL.md) and [hardware roadmap](HARDWARE.md).
+These comparison runs produce CSV, JSONL, configuration and curves. Reports
+and cross-run notes are hand-written. Regenerate data and plots with
+
+```bash
+for study in bakeoff regrowth scarce; do
+    PYTHONPATH=src python3 -m primordia_ecosystem.bakeoff "$study"
+done
+```
 
 ## Layout
 
@@ -172,6 +178,7 @@ src/primordia_ecosystem/
   agents.py         BaseAgent + WorldInlineAgent + REINFORCEAgent
   events.py         JSONL event sink + summary
   learnings.py      analyzer + markdown log writers
+  bakeoff.py        paired policy and food renewal experiments
   experiment.py     CLI: runs a world, logs metrics + events
   visualize.py      CLI: curves PNG + replay GIF
   report.py         CLI: findings REPORT.md with embedded figures
