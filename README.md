@@ -122,6 +122,7 @@ PYTHONPATH=src python3 -m primordia_ecosystem.experiment \
     --steps 3000 --snapshot-every 15 --run-id main
 PYTHONPATH=src python3 -m primordia_ecosystem.visualize results/runs/main
 PYTHONPATH=src python3 -m primordia_ecosystem.report    results/runs/main
+PYTHONPATH=src python3 -m primordia_ecosystem.lineage   results/runs/main  # which founders have living descendants
 
 # REINFORCE mode (shared-policy RL replaces evolutionary inheritance)
 PYTHONPATH=src python3 -m primordia_ecosystem.experiment \
@@ -182,8 +183,8 @@ Starting from 50 random-genome founders, over 3,000 steps:
 - Genetic diversity grows from `1.6` → `5.2` (mean pairwise L2 across a
   64-agent sample) while ancestry narrows. By the end only 2 of the 50
   founders have living descendants, and one of them accounts for 286 of the
-  300 survivors (traced from `results/runs/main/events.jsonl`). So most of
-  the final diversity comes from mutations within one family.
+  300 survivors ([count them yourself](#reproducing-the-headline-run)). So
+  most of the final diversity comes from mutations within one family.
 
 Details and interpretation in [`results/runs/main/REPORT.md`](results/runs/main/REPORT.md).
 
@@ -230,6 +231,7 @@ src/primordia_ecosystem/
   experiment.py     CLI: runs a world, logs metrics + events
   visualize.py      CLI: curves PNG + replay GIF
   report.py         CLI: findings REPORT.md with embedded figures
+  lineage.py        CLI: which founders have living descendants
   gui.py            CLI: live interactive 2D or 3D tuner
   volume.py         CLI: interactive 3D replay and PNG export
   habitat.py        shared 3D scene and population history
