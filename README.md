@@ -1,5 +1,10 @@
 # Primordia Ecosystem
 
+![A disc of thousands of fine colored lines growing outward from the center, with some colors spreading and others ending](docs/family-tree.webp)
+
+*Every life in the [headline run](#what-the-headline-run-shows), colored by founding family. The 50 founders start
+at the center, time runs outward, and a line ends where an agent dies.*
+
 A tiny, vectorized multi-agent ecosystem for studying what emerges when simple
 agents must survive on a shared, renewable resource — and how that behavior
 changes across generations under evolutionary and/or reinforcement-learning
