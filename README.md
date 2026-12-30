@@ -180,8 +180,10 @@ Starting from 50 random-genome founders, over 3,000 steps:
   more energy than it spends, a necessary condition for a self-sustaining
   lineage.
 - Genetic diversity grows from `1.6` → `5.2` (mean pairwise L2 across a
-  64-agent sample) — mutations accumulate and spread rather than collapsing
-  to a single lineage.
+  64-agent sample) while ancestry narrows. By the end only 2 of the 50
+  founders have living descendants, and one of them accounts for 286 of the
+  300 survivors (traced from `results/runs/main/events.jsonl`). So most of
+  the final diversity comes from mutations within one family.
 
 Details and interpretation in [`results/runs/main/REPORT.md`](results/runs/main/REPORT.md).
 
